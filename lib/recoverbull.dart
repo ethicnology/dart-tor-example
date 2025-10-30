@@ -2,10 +2,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:socks5_proxy/socks_client.dart';
 import 'package:tor/socks_socket.dart';
 import 'package:tor/tor.dart';
 
-Future<void> recoverbullFetchKey({required Uri address}) async {
+Future<void> recoverbullFetchKey({
+  required Uri address,
+  bool isAlternativeRequest = false,
+}) async {
   final request = [
     'POST /fetch HTTP/1.1',
     'Host: ${address.host}',
@@ -15,23 +19,27 @@ Future<void> recoverbullFetchKey({required Uri address}) async {
     '{"identifier":"003be7234bc0e5d7c6c5f396c6d957ce72144b339ba0a2bc1c6211eb9e93c4bd","authentication_key":"57564f93804ab429adf7c8f29970154f8a1539efe933028111dc4095141479ed"}',
   ];
 
-  final response = await _torRequest(
-    request: request.join('\r\n'),
-    address: address,
-  );
+  if (isAlternativeRequest) {
+    await _torAlternativeRequest(address: address);
+  } else {
+    http.Response response;
+    response = await _torLegacyRequest(
+      request: request.join('\r\n'),
+      address: address,
+    );
+
+    final string = utf8.decode(response.bodyBytes);
+    final data = json.decode(string);
+    print('recoverbull: $data');
+  }
 
   // /fetch should returns 200 while /trash should returns 202
   // if (response.statusCode != 200 && response.statusCode != 202) {
   //   throw Exception('Failed to fetch key: ${response.statusCode}');
   // }
-
-  final string = utf8.decode(response.bodyBytes);
-  final data = json.decode(string);
-
-  print('recoverbull: $data');
 }
 
-Future<http.Response> _torRequest({
+Future<http.Response> _torLegacyRequest({
   required String request,
   required Uri address,
 }) async {
@@ -60,6 +68,51 @@ Future<http.Response> _torRequest({
   } finally {
     await socks.close();
   }
+}
+
+Future<void> _torAlternativeRequest({required Uri address}) async {
+  final client = HttpClient();
+
+  // Assign SOCKS proxy (Tor)
+  SocksTCPClient.assignToHttpClient(client, [
+    ProxySettings(
+      InternetAddress.loopbackIPv4,
+      Tor.instance.port,
+      password: null,
+    ),
+  ]);
+
+  // Construct URL
+  final url = address.replace(path: '/fetch');
+
+  // Create POST request
+  final request = await client.postUrl(url);
+
+  // Set headers
+  request.headers.contentType = ContentType.json;
+  request.headers.add('Host', address.host);
+
+  // Create JSON body
+  final body = jsonEncode({
+    "identifier":
+        "003be7234bc0e5d7c6c5f396c6d957ce72144b339ba0a2bc1c6211eb9e93c4bd",
+    "authentication_key":
+        "57564f93804ab429adf7c8f29970154f8a1539efe933028111dc4095141479ed",
+  });
+
+  // Write body
+  request.write(body);
+
+  // Send and wait for response
+  final response = await request.close();
+
+  // Read and decode response
+  final responseBody = await response.transform(utf8.decoder).join();
+
+  print('Status: ${response.statusCode}');
+  print('Response: $responseBody');
+
+  client.close();
 }
 
 http.Response parseHttpResponse(List<int> bytes) {

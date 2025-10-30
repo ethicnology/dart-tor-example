@@ -39,6 +39,7 @@ class Home extends StatefulWidget {
 class _MyAppState extends State<Home> {
   // Flag to track if tor has started.
   bool torStarted = false;
+  bool isLoading = false;
 
   // Set the default text for the host input field.
   final hostController = TextEditingController(text: 'https://icanhazip.com/');
@@ -75,6 +76,7 @@ class _MyAppState extends State<Home> {
 
   var isBitcoinWorking = false;
   var isRecoverbullWorking = false;
+  var isRecoverbullAlternativeWorking = false;
 
   Future<void> startTor() async {
     await Tor.init();
@@ -175,8 +177,11 @@ class _MyAppState extends State<Home> {
                   spacerSmall,
                   TextButton(
                     onPressed:
-                        torStarted
+                        torStarted && !isLoading
                             ? () async {
+                              setState(() {
+                                isLoading = true;
+                              });
                               // `socks5_proxy` package example, use another socks5
                               // connection of your choice.
 
@@ -210,6 +215,9 @@ class _MyAppState extends State<Home> {
 
                               // Close client
                               client.close();
+                              setState(() {
+                                isLoading = false;
+                              });
                             }
                             : null,
                     child: const Text("Make proxied request"),
@@ -219,8 +227,11 @@ class _MyAppState extends State<Home> {
               spacerSmall,
               TextButton(
                 onPressed:
-                    torStarted
+                    torStarted && !isLoading
                         ? () async {
+                          setState(() {
+                            isLoading = true;
+                          });
                           // Instantiate a socks socket at localhost and on the port selected by the tor service.
                           var socksSocket = await SOCKSSocket.create(
                             proxyHost: InternetAddress.loopbackIPv4.address,
@@ -270,6 +281,9 @@ class _MyAppState extends State<Home> {
 
                           // Close the socket.
                           await socksSocket.close();
+                          setState(() {
+                            isLoading = false;
+                          });
                         }
                         : null,
                 child: const Text(
@@ -292,7 +306,7 @@ class _MyAppState extends State<Home> {
                   spacerSmall,
                   TextButton.icon(
                     onPressed:
-                        torStarted
+                        torStarted && !isLoading
                             ? () async {
                               // Validate the onion address.
                               if (!onionController.text.contains(".onion")) {
@@ -310,6 +324,10 @@ class _MyAppState extends State<Home> {
                                 int port = int.parse(
                                   bitcoinOnionController.text.split(":").last,
                                 );
+
+                                setState(() {
+                                  isLoading = true;
+                                });
 
                                 // Instantiate a socks socket at localhost and on the port selected by the tor service.
                                 var socksSocket = await SOCKSSocket.create(
@@ -369,6 +387,10 @@ class _MyAppState extends State<Home> {
                                 setState(() {
                                   isBitcoinWorking = false;
                                 });
+                              } finally {
+                                setState(() {
+                                  isLoading = false;
+                                });
                               }
                             }
                             // A mutex should be added to this example to prevent
@@ -395,20 +417,25 @@ class _MyAppState extends State<Home> {
                       controller: recoverbullController,
                       decoration: const InputDecoration(
                         border: OutlineInputBorder(),
-                        hintText: 'Recoverbull test',
+                        hintText: 'Recoverbull legacy test',
                       ),
                     ),
                   ),
                   spacerSmall,
                   TextButton.icon(
                     onPressed:
-                        torStarted
+                        torStarted && !isLoading
                             ? () async {
                               try {
+                                setState(() {
+                                  isLoading = true;
+                                });
+
                                 await recoverbullFetchKey(
                                   address: Uri.parse(
                                     recoverbullController.text,
                                   ),
+                                  isAlternativeRequest: false,
                                 );
 
                                 setState(() {
@@ -419,12 +446,72 @@ class _MyAppState extends State<Home> {
                                 setState(() {
                                   isRecoverbullWorking = false;
                                 });
+                              } finally {
+                                setState(() {
+                                  isLoading = false;
+                                });
                               }
                             }
                             : null,
-                    label: const Text("Test Recoverbull connection"),
+                    label: const Text("Test Recoverbull legacy"),
                     icon:
                         isRecoverbullWorking
+                            ? const Icon(
+                              Icons.check_circle,
+                              color: Colors.green,
+                            )
+                            : const Icon(Icons.cancel, color: Colors.red),
+                  ),
+                ],
+              ),
+              spacerSmall,
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      readOnly: true,
+                      controller: recoverbullController,
+                      decoration: const InputDecoration(
+                        border: OutlineInputBorder(),
+                        hintText: 'Recoverbull Alternative test',
+                      ),
+                    ),
+                  ),
+                  spacerSmall,
+                  TextButton.icon(
+                    onPressed:
+                        torStarted && !isLoading
+                            ? () async {
+                              try {
+                                setState(() {
+                                  isLoading = true;
+                                });
+
+                                await recoverbullFetchKey(
+                                  address: Uri.parse(
+                                    recoverbullController.text,
+                                  ),
+                                  isAlternativeRequest: true,
+                                );
+
+                                setState(() {
+                                  isRecoverbullAlternativeWorking = true;
+                                });
+                              } catch (e) {
+                                print("Error: $e");
+                                setState(() {
+                                  isRecoverbullAlternativeWorking = false;
+                                });
+                              } finally {
+                                setState(() {
+                                  isLoading = false;
+                                });
+                              }
+                            }
+                            : null,
+                    label: const Text("Test Recoverbull alternative"),
+                    icon:
+                        isRecoverbullAlternativeWorking
                             ? const Icon(
                               Icons.check_circle,
                               color: Colors.green,
