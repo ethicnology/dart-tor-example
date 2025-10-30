@@ -17,7 +17,52 @@ import 'package:tor/tor.dart';
 import 'package:tor_example/recoverbull.dart'; // This would go at the top, but dart autoformatter doesn't like it there.
 
 void main() {
-  runApp(const MyApp());
+  Logger.init(() {
+    runApp(const MyApp());
+  });
+}
+
+class Logger {
+  static final List<String> _logs = [];
+  static final StreamController<void> _controller =
+      StreamController<void>.broadcast();
+
+  static void init(void Function() appRunner) {
+    if (_printHijacked) return;
+
+    _printHijacked = true;
+
+    final ZoneSpecification spec = ZoneSpecification(
+      print: (self, parent, zone, line) {
+        _logs.add(line);
+        if (_logs.length > 2000) {
+          _logs.removeRange(0, _logs.length - 2000);
+        }
+        _controller.add(null);
+        parent.print(zone, line);
+      },
+    );
+
+    runZonedGuarded(appRunner, (e, st) {
+      print('Uncaught error: $e');
+      print('Stack trace: $st');
+    }, zoneSpecification: spec);
+  }
+
+  static bool _printHijacked = false;
+
+  static List<String> get logs => _logs;
+
+  static Stream<void> get stream => _controller.stream;
+
+  static void dispose() {
+    _controller.close();
+  }
+
+  static void clear() {
+    _logs.clear();
+    _controller.add(null);
+  }
 }
 
 class MyApp extends StatelessWidget {
@@ -50,17 +95,7 @@ class _MyAppState extends State<Home> {
     text:
         'https://cflarexljc3rw355ysrkrzwapozws6nre6xsy3n4yrj7taye3uiby3ad.onion',
   );
-  // See https://blog.cloudflare.com/cloudflare-onion-service/ for more options:
-  // cflarexljc3rw355ysrkrzwapozws6nre6xsy3n4yrj7taye3uiby3ad.onion
-  // cflarenuttlfuyn7imozr4atzvfbiw3ezgbdjdldmdx7srterayaozid.onion
-  // cflares35lvdlczhy3r6qbza5jjxbcplzvdveabhf7bsp7y4nzmn67yd.onion
-  // cflareusni3s7vwhq2f7gc4opsik7aa4t2ajedhzr42ez6uajaywh3qd.onion
-  // cflareki4v3lh674hq55k3n7xd4ibkwx3pnw67rr3gkpsonjmxbktxyd.onion
-  // cflarejlah424meosswvaeqzb54rtdetr4xva6mq2bm2hfcx5isaglid.onion
-  // cflaresuje2rb7w2u3w43pn4luxdi6o7oatv6r2zrfb5xvsugj35d2qd.onion
-  // cflareer7qekzp3zeyqvcfktxfrmncse4ilc7trbf6bp6yzdabxuload.onion
-  // cflareub6dtu7nvs3kqmoigcjdwap2azrkx5zohb2yk7gqjkwoyotwqd.onion
-  // cflare2nge4h4yqr3574crrd7k66lil3torzbisz6uciyuzqc2h2ykyd.onion
+  // See https://blog.cloudflare.com/cloudflare-onion-service/ for more options...
 
   final bitcoinOnionController = TextEditingController(
     text:
@@ -77,6 +112,28 @@ class _MyAppState extends State<Home> {
   var isBitcoinWorking = false;
   var isRecoverbullWorking = false;
   var isRecoverbullAlternativeWorking = false;
+
+  StreamSubscription<void>? _logStreamSubscription;
+  final ScrollController _logScrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    // Listener to auto-scroll to the bottom when logs update
+    _logStreamSubscription = Logger.stream.listen((_) {
+      if (_logScrollController.hasClients) {
+        // Jump to bottom after build completes
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _logScrollController.animateTo(
+            _logScrollController.position.maxScrollExtent,
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOut,
+          );
+        });
+      }
+      setState(() {});
+    });
+  }
 
   Future<void> startTor() async {
     await Tor.init();
@@ -96,6 +153,9 @@ class _MyAppState extends State<Home> {
   void dispose() {
     // Clean up the controller when the widget is disposed.
     hostController.dispose();
+    _logStreamSubscription?.cancel();
+    Logger.dispose();
+    _logScrollController.dispose();
     super.dispose();
   }
 
@@ -104,425 +164,411 @@ class _MyAppState extends State<Home> {
     const spacerSmall = SizedBox(height: 10);
     return Scaffold(
       appBar: AppBar(title: const Text('Tor example')),
-      body: SingleChildScrollView(
-        child: Container(
-          padding: const EdgeInsets.all(10),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  TextButton(
-                    onPressed:
-                        torStarted
-                            ? null
-                            : () async {
-                              unawaited(
-                                showDialog(
-                                  barrierDismissible: false,
-                                  context: context,
-                                  builder:
-                                      (_) => const Dialog(
-                                        child: Padding(
-                                          padding: EdgeInsets.all(20.0),
-                                          child: Text("Starting tor..."),
-                                        ),
+      body: Column(
+        children: [
+          Expanded(
+            flex: 0,
+            child: SingleChildScrollView(
+              child: Container(
+                padding: const EdgeInsets.all(10),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        TextButton(
+                          onPressed:
+                              torStarted
+                                  ? null
+                                  : () async {
+                                    unawaited(
+                                      showDialog(
+                                        barrierDismissible: false,
+                                        context: context,
+                                        builder:
+                                            (_) => const Dialog(
+                                              child: Padding(
+                                                padding: EdgeInsets.all(20.0),
+                                                child: Text("Starting tor..."),
+                                              ),
+                                            ),
                                       ),
-                                ),
-                              );
+                                    );
 
-                              final time = DateTime.now();
+                                    final time = DateTime.now();
 
-                              print("NOW: $time");
+                                    print("NOW: $time");
 
-                              await startTor();
+                                    await startTor();
 
-                              print(
-                                "Starting tor took "
-                                "${DateTime.now().difference(time).inSeconds} "
-                                "seconds. Proxy running on port ${Tor.instance.port}",
-                              );
+                                    print(
+                                      "Starting tor took "
+                                      "${DateTime.now().difference(time).inSeconds} "
+                                      "seconds. Proxy running on port ${Tor.instance.port}",
+                                    );
 
-                              if (mounted) {
-                                Navigator.of(context).pop();
-                              }
-                            },
-                    child: const Text("Start"),
-                  ),
-                  TextButton(
-                    onPressed:
-                        !torStarted
-                            ? null
-                            : () async {
-                              await Tor.instance.stop();
-                              setState(() {
-                                torStarted = false; // Update flag
-                              });
-                            },
-                    child: const Text("Stop"),
-                  ),
-                ],
-              ),
-              Row(
-                children: [
-                  // Host input field.
-                  Expanded(
-                    child: TextField(
-                      controller: hostController,
-                      decoration: const InputDecoration(
-                        border: OutlineInputBorder(),
-                        hintText: 'Host to request',
-                      ),
+                                    if (mounted) {
+                                      Navigator.of(context).pop();
+                                    }
+                                  },
+                          child: const Text("Start"),
+                        ),
+                        TextButton(
+                          onPressed:
+                              !torStarted
+                                  ? null
+                                  : () async {
+                                    await Tor.instance.stop();
+                                    setState(() {
+                                      torStarted = false; // Update flag
+                                    });
+                                  },
+                          child: const Text("Stop"),
+                        ),
+                      ],
                     ),
-                  ),
-                  spacerSmall,
-                  TextButton(
-                    onPressed:
-                        torStarted && !isLoading
-                            ? () async {
-                              setState(() {
-                                isLoading = true;
-                              });
-                              // `socks5_proxy` package example, use another socks5
-                              // connection of your choice.
+                    Row(
+                      children: [
+                        // Host input field.
+                        Expanded(
+                          child: TextField(
+                            controller: hostController,
+                            decoration: const InputDecoration(
+                              border: OutlineInputBorder(),
+                              hintText: 'Host to request',
+                            ),
+                          ),
+                        ),
+                        spacerSmall,
+                        TextButton(
+                          onPressed:
+                              torStarted && !isLoading
+                                  ? () async {
+                                    setState(() {
+                                      isLoading = true;
+                                    });
+                                    // `socks5_proxy` package example, use another socks5
+                                    // connection of your choice.
 
-                              // Create HttpClient object
-                              final client = HttpClient();
+                                    // Create HttpClient object
+                                    final client = HttpClient();
 
-                              // Assign connection factory.
-                              SocksTCPClient.assignToHttpClient(client, [
-                                ProxySettings(
-                                  InternetAddress.loopbackIPv4,
-                                  Tor.instance.port,
-                                  password: null,
-                                ), // TODO Need to get from tor config file.
-                              ]);
+                                    // Assign connection factory.
+                                    SocksTCPClient.assignToHttpClient(client, [
+                                      ProxySettings(
+                                        InternetAddress.loopbackIPv4,
+                                        Tor.instance.port,
+                                        password: null,
+                                      ), // TODO Need to get from tor config file.
+                                    ]);
 
-                              // GET request.
-                              final url = Uri.parse(hostController.text);
-                              final request = await client.getUrl(url);
-                              final response = await request.close();
+                                    // GET request.
+                                    final url = Uri.parse(hostController.text);
+                                    final request = await client.getUrl(url);
+                                    final response = await request.close();
 
-                              // Print response.
-                              var responseString = await utf8.decodeStream(
-                                response,
-                              );
-                              print(responseString);
-                              // If host input left to default icanhazip.com, a Tor
-                              // exit node IP should be printed to the console.
-                              //
-                              // https://check.torproject.org is also good for
-                              // doublechecking torability.
+                                    // Print response.
+                                    var responseString = await utf8
+                                        .decodeStream(response);
+                                    print(responseString);
 
-                              // Close client
-                              client.close();
-                              setState(() {
-                                isLoading = false;
-                              });
-                            }
-                            : null,
-                    child: const Text("Make proxied request"),
-                  ),
-                ],
-              ),
-              spacerSmall,
-              TextButton(
-                onPressed:
-                    torStarted && !isLoading
-                        ? () async {
-                          setState(() {
-                            isLoading = true;
-                          });
-                          // Instantiate a socks socket at localhost and on the port selected by the tor service.
-                          var socksSocket = await SOCKSSocket.create(
-                            proxyHost: InternetAddress.loopbackIPv4.address,
-                            proxyPort: Tor.instance.port,
-                            sslEnabled: true, // For SSL connections.
-                          );
+                                    // Close client
+                                    client.close();
+                                    setState(() {
+                                      isLoading = false;
+                                    });
+                                  }
+                                  : null,
+                          child: const Text("Make proxied request"),
+                        ),
+                      ],
+                    ),
+                    spacerSmall,
+                    Row(
+                      children: [
+                        // Bitcoin onion input field.
+                        Expanded(
+                          child: TextField(
+                            controller: bitcoinOnionController,
+                            decoration: const InputDecoration(
+                              border: OutlineInputBorder(),
+                              hintText: 'Bitcoin onion address to test',
+                            ),
+                          ),
+                        ),
+                        spacerSmall,
+                        TextButton.icon(
+                          onPressed:
+                              torStarted && !isLoading
+                                  ? () async {
+                                    // Validate the onion address.
+                                    if (!onionController.text.contains(
+                                      ".onion",
+                                    )) {
+                                      print("Invalid onion address");
+                                      return;
+                                    } else if (!onionController.text.contains(
+                                      ":",
+                                    )) {
+                                      print(
+                                        "Invalid onion address (needs port)",
+                                      );
+                                      return;
+                                    }
+                                    try {
+                                      String domain =
+                                          bitcoinOnionController.text
+                                              .split(":")
+                                              .first;
+                                      int port = int.parse(
+                                        bitcoinOnionController.text
+                                            .split(":")
+                                            .last,
+                                      );
 
-                          // Connect to the socks instantiated above.
-                          await socksSocket.connect();
+                                      setState(() {
+                                        isLoading = true;
+                                      });
 
-                          // Connect to bitcoin.stackwallet.com on port 50002 via socks socket.
-                          //
-                          // Note that this is an SSL example.
-                          await socksSocket.connectTo(
-                            'bitcoin.stackwallet.com',
-                            50002,
-                          );
+                                      // Instantiate a socks socket at localhost and on the port selected by the tor service.
+                                      var socksSocket =
+                                          await SOCKSSocket.create(
+                                            proxyHost:
+                                                InternetAddress
+                                                    .loopbackIPv4
+                                                    .address,
+                                            proxyPort: Tor.instance.port,
+                                            sslEnabled:
+                                                !domain.endsWith(
+                                                  ".onion",
+                                                ), // For SSL connections.
+                                          );
 
-                          // Send a server features command to the connected socket, see method for more specific usage example..
-                          await socksSocket.sendServerFeaturesCommand();
+                                      // Connect to the socks instantiated above.
+                                      await socksSocket.connect();
 
-                          // You should see a server response printed to the console.
-                          //
-                          // Example response:
-                          // `flutter: secure responseData: {
-                          // 	"id": "0",
-                          // 	"jsonrpc": "2.0",
-                          // 	"result": {
-                          // 		"cashtokens": true,
-                          // 		"dsproof": true,
-                          // 		"genesis_hash": "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
-                          // 		"hash_function": "sha256",
-                          // 		"hosts": {
-                          // 			"bitcoin.stackwallet.com": {
-                          // 				"ssl_port": 50002,
-                          // 				"tcp_port": 50001,
-                          // 				"ws_port": 50003,
-                          // 				"wss_port": 50004
-                          // 			}
-                          // 		},
-                          // 		"protocol_max": "1.5",
-                          // 		"protocol_min": "1.4",
-                          // 		"pruning": null,
-                          // 		"server_version": "Fulcrum 1.9.1"
-                          // 	}
-                          // }
+                                      // Connect to onion node via socks socket.
+                                      await socksSocket.connectTo(domain, port);
 
-                          // Close the socket.
-                          await socksSocket.close();
-                          setState(() {
-                            isLoading = false;
-                          });
-                        }
-                        : null,
-                child: const Text(
-                  "Connect to bitcoin.stackwallet.com:50002 (SSL) via socks socket",
+                                      // Send a server features command.
+                                      await socksSocket
+                                          .sendServerFeaturesCommand();
+
+                                      await socksSocket.close();
+                                      setState(() {
+                                        isBitcoinWorking = true;
+                                      });
+                                    } catch (e) {
+                                      print("Error: $e");
+                                      setState(() {
+                                        isBitcoinWorking = false;
+                                      });
+                                    } finally {
+                                      setState(() {
+                                        isLoading = false;
+                                      });
+                                    }
+                                  }
+                                  // A mutex should be added to this example to prevent
+                                  // multiple connections from being made at once.  TODO
+                                  : null,
+                          label: const Text(
+                            "Test Bitcoin onion node connection",
+                          ),
+                          icon:
+                              isBitcoinWorking
+                                  ? const Icon(
+                                    Icons.check_circle,
+                                    color: Colors.green,
+                                  )
+                                  : const Icon(Icons.cancel, color: Colors.red),
+                        ),
+                      ],
+                    ),
+                    spacerSmall,
+                    Row(
+                      children: [
+                        // Monero onion input field.
+                        Expanded(
+                          child: TextField(
+                            readOnly: true,
+                            controller: recoverbullController,
+                            decoration: const InputDecoration(
+                              border: OutlineInputBorder(),
+                              hintText: 'Recoverbull legacy test',
+                            ),
+                          ),
+                        ),
+                        spacerSmall,
+                        TextButton.icon(
+                          onPressed:
+                              torStarted && !isLoading
+                                  ? () async {
+                                    try {
+                                      setState(() {
+                                        isLoading = true;
+                                      });
+
+                                      await recoverbullFetchKey(
+                                        address: Uri.parse(
+                                          recoverbullController.text,
+                                        ),
+                                        isAlternativeRequest: false,
+                                      );
+
+                                      setState(() {
+                                        isRecoverbullWorking = true;
+                                      });
+                                    } catch (e) {
+                                      print("Error: $e");
+                                      setState(() {
+                                        isRecoverbullWorking = false;
+                                      });
+                                    } finally {
+                                      setState(() {
+                                        isLoading = false;
+                                      });
+                                    }
+                                  }
+                                  : null,
+                          label: const Text("Test Recoverbull legacy"),
+                          icon:
+                              isRecoverbullWorking
+                                  ? const Icon(
+                                    Icons.check_circle,
+                                    color: Colors.green,
+                                  )
+                                  : const Icon(Icons.cancel, color: Colors.red),
+                        ),
+                      ],
+                    ),
+                    spacerSmall,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            readOnly: true,
+                            controller: recoverbullController,
+                            decoration: const InputDecoration(
+                              border: OutlineInputBorder(),
+                              hintText: 'Recoverbull Alternative test',
+                            ),
+                          ),
+                        ),
+                        spacerSmall,
+                        TextButton.icon(
+                          onPressed:
+                              torStarted && !isLoading
+                                  ? () async {
+                                    try {
+                                      setState(() {
+                                        isLoading = true;
+                                      });
+
+                                      await recoverbullFetchKey(
+                                        address: Uri.parse(
+                                          recoverbullController.text,
+                                        ),
+                                        isAlternativeRequest: true,
+                                      );
+
+                                      setState(() {
+                                        isRecoverbullAlternativeWorking = true;
+                                      });
+                                    } catch (e) {
+                                      print("Error: $e");
+                                      setState(() {
+                                        isRecoverbullAlternativeWorking = false;
+                                      });
+                                    } finally {
+                                      setState(() {
+                                        isLoading = false;
+                                      });
+                                    }
+                                  }
+                                  : null,
+                          label: const Text("Test Recoverbull alternative"),
+                          icon:
+                              isRecoverbullAlternativeWorking
+                                  ? const Icon(
+                                    Icons.check_circle,
+                                    color: Colors.green,
+                                  )
+                                  : const Icon(Icons.cancel, color: Colors.red),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-              spacerSmall,
-              Row(
-                children: [
-                  // Bitcoin onion input field.
-                  Expanded(
-                    child: TextField(
-                      controller: bitcoinOnionController,
-                      decoration: const InputDecoration(
-                        border: OutlineInputBorder(),
-                        hintText: 'Bitcoin onion address to test',
-                      ),
-                    ),
-                  ),
-                  spacerSmall,
-                  TextButton.icon(
-                    onPressed:
-                        torStarted && !isLoading
-                            ? () async {
-                              // Validate the onion address.
-                              if (!onionController.text.contains(".onion")) {
-                                print("Invalid onion address");
-                                return;
-                              } else if (!onionController.text.contains(":")) {
-                                print("Invalid onion address (needs port)");
-                                return;
-                              }
-                              try {
-                                String domain =
-                                    bitcoinOnionController.text
-                                        .split(":")
-                                        .first;
-                                int port = int.parse(
-                                  bitcoinOnionController.text.split(":").last,
-                                );
-
-                                setState(() {
-                                  isLoading = true;
-                                });
-
-                                // Instantiate a socks socket at localhost and on the port selected by the tor service.
-                                var socksSocket = await SOCKSSocket.create(
-                                  proxyHost:
-                                      InternetAddress.loopbackIPv4.address,
-                                  proxyPort: Tor.instance.port,
-                                  sslEnabled:
-                                      !domain.endsWith(
-                                        ".onion",
-                                      ), // For SSL connections.
-                                );
-
-                                // Connect to the socks instantiated above.
-                                await socksSocket.connect();
-
-                                // Connect to onion node via socks socket.
-                                //
-                                // Note that this is an SSL example.
-                                await socksSocket.connectTo(domain, port);
-
-                                // Send a server features command to the connected socket, see method for more specific usage example..
-                                await socksSocket.sendServerFeaturesCommand();
-
-                                // You should see a server response printed to the console.
-                                //
-                                // Example response:
-                                // `flutter: secure responseData: {
-                                // 	"id": "0",
-                                // 	"jsonrpc": "2.0",
-                                // 	"result": {
-                                // 		"cashtokens": true,
-                                // 		"dsproof": true,
-                                // 		"genesis_hash": "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
-                                // 		"hash_function": "sha256",
-                                // 		"hosts": {
-                                // 			"bitcoin.stackwallet.com": {
-                                // 				"ssl_port": 50002,
-                                // 				"tcp_port": 50001,
-                                // 				"ws_port": 50003,
-                                // 				"wss_port": 50004
-                                // 			}
-                                // 		},
-                                // 		"protocol_max": "1.5",
-                                // 		"protocol_min": "1.4",
-                                // 		"pruning": null,
-                                // 		"server_version": "Fulcrum 1.9.1"
-                                // 	}
-                                // }
-
-                                // Close the socket.
-                                await socksSocket.close();
-                                setState(() {
-                                  isBitcoinWorking = true;
-                                });
-                              } catch (e) {
-                                print("Error: $e");
-                                setState(() {
-                                  isBitcoinWorking = false;
-                                });
-                              } finally {
-                                setState(() {
-                                  isLoading = false;
-                                });
-                              }
-                            }
-                            // A mutex should be added to this example to prevent
-                            // multiple connections from being made at once.  TODO
-                            : null,
-                    label: const Text("Test Bitcoin onion node connection"),
-                    icon:
-                        isBitcoinWorking
-                            ? const Icon(
-                              Icons.check_circle,
-                              color: Colors.green,
-                            )
-                            : const Icon(Icons.cancel, color: Colors.red),
-                  ),
-                ],
-              ),
-              spacerSmall,
-              Row(
-                children: [
-                  // Monero onion input field.
-                  Expanded(
-                    child: TextField(
-                      readOnly: true,
-                      controller: recoverbullController,
-                      decoration: const InputDecoration(
-                        border: OutlineInputBorder(),
-                        hintText: 'Recoverbull legacy test',
-                      ),
-                    ),
-                  ),
-                  spacerSmall,
-                  TextButton.icon(
-                    onPressed:
-                        torStarted && !isLoading
-                            ? () async {
-                              try {
-                                setState(() {
-                                  isLoading = true;
-                                });
-
-                                await recoverbullFetchKey(
-                                  address: Uri.parse(
-                                    recoverbullController.text,
-                                  ),
-                                  isAlternativeRequest: false,
-                                );
-
-                                setState(() {
-                                  isRecoverbullWorking = true;
-                                });
-                              } catch (e) {
-                                print("Error: $e");
-                                setState(() {
-                                  isRecoverbullWorking = false;
-                                });
-                              } finally {
-                                setState(() {
-                                  isLoading = false;
-                                });
-                              }
-                            }
-                            : null,
-                    label: const Text("Test Recoverbull legacy"),
-                    icon:
-                        isRecoverbullWorking
-                            ? const Icon(
-                              Icons.check_circle,
-                              color: Colors.green,
-                            )
-                            : const Icon(Icons.cancel, color: Colors.red),
-                  ),
-                ],
-              ),
-              spacerSmall,
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      readOnly: true,
-                      controller: recoverbullController,
-                      decoration: const InputDecoration(
-                        border: OutlineInputBorder(),
-                        hintText: 'Recoverbull Alternative test',
-                      ),
-                    ),
-                  ),
-                  spacerSmall,
-                  TextButton.icon(
-                    onPressed:
-                        torStarted && !isLoading
-                            ? () async {
-                              try {
-                                setState(() {
-                                  isLoading = true;
-                                });
-
-                                await recoverbullFetchKey(
-                                  address: Uri.parse(
-                                    recoverbullController.text,
-                                  ),
-                                  isAlternativeRequest: true,
-                                );
-
-                                setState(() {
-                                  isRecoverbullAlternativeWorking = true;
-                                });
-                              } catch (e) {
-                                print("Error: $e");
-                                setState(() {
-                                  isRecoverbullAlternativeWorking = false;
-                                });
-                              } finally {
-                                setState(() {
-                                  isLoading = false;
-                                });
-                              }
-                            }
-                            : null,
-                    label: const Text("Test Recoverbull alternative"),
-                    icon:
-                        isRecoverbullAlternativeWorking
-                            ? const Icon(
-                              Icons.check_circle,
-                              color: Colors.green,
-                            )
-                            : const Icon(Icons.cancel, color: Colors.red),
-                  ),
-                ],
-              ),
-            ],
+            ),
           ),
-        ),
+          const Divider(height: 1, thickness: 1),
+          // ---- LOG DISPLAY WIDGET ----
+          // Add a flexible widget for logs at the bottom
+          Expanded(
+            flex: 1,
+            child: Container(
+              color: Colors.black,
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.all(8.0),
+                        child: Text(
+                          "Logs",
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        icon: const Icon(Icons.delete, color: Colors.white),
+                        onPressed:
+                            Logger.logs.isEmpty
+                                ? null
+                                : () {
+                                  Logger.clear();
+                                },
+                        tooltip: "Clear log",
+                      ),
+                    ],
+                  ),
+                  Expanded(
+                    child: Scrollbar(
+                      thumbVisibility: true,
+                      controller: _logScrollController,
+                      child: ListView.builder(
+                        controller: _logScrollController,
+                        itemCount: Logger.logs.length,
+                        itemBuilder: (context, index) {
+                          String line = Logger.logs[index];
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 1,
+                              horizontal: 8,
+                            ),
+                            child: Text(
+                              line,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontFamily: 'RobotoMono',
+                                fontSize: 13,
+                              ),
+                              softWrap: true,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

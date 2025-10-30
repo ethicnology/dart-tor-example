@@ -30,7 +30,7 @@ Future<void> recoverbullFetchKey({
 
     final string = utf8.decode(response.bodyBytes);
     final data = json.decode(string);
-    print('recoverbull: $data');
+    print('recoverbull legacy: $data');
   }
 
   // /fetch should returns 200 while /trash should returns 202
@@ -109,8 +109,7 @@ Future<void> _torAlternativeRequest({required Uri address}) async {
   // Read and decode response
   final responseBody = await response.transform(utf8.decoder).join();
 
-  print('Status: ${response.statusCode}');
-  print('Response: $responseBody');
+  print('recoverbull alternative: $responseBody');
 
   client.close();
 }
