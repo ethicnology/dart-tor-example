@@ -13,7 +13,8 @@ import 'package:flutter/material.dart';
 import 'package:socks5_proxy/socks_client.dart';
 import 'package:tor/socks_socket.dart';
 // The only real import needed for basic usage:
-import 'package:tor/tor.dart'; // This would go at the top, but dart autoformatter doesn't like it there.
+import 'package:tor/tor.dart';
+import 'package:tor_example/recoverbull.dart'; // This would go at the top, but dart autoformatter doesn't like it there.
 
 void main() {
   runApp(const MyApp());
@@ -67,10 +68,13 @@ class _MyAppState extends State<Home> {
   // For more options, see https://bitnodes.io/nodes/addresses/?q=onion and
   // https://sethforprivacy.com/about/
 
-  final moneroOnionController = TextEditingController(
+  final recoverbullController = TextEditingController(
     text:
-        'ucdouiihzwvb5edg3ezeufcs4yp26gq4x64n6b4kuffb7s7jxynnk7qd.onion:18081/json_rpc',
+        'http://5m7enm5y77tdgmaf3d5xuwa5c7fjma7v5ljtwxu4q5jtq6b5utspmpyd.onion',
   );
+
+  var isBitcoinWorking = false;
+  var isRecoverbullWorking = false;
 
   Future<void> startTor() async {
     await Tor.init();
@@ -286,7 +290,7 @@ class _MyAppState extends State<Home> {
                     ),
                   ),
                   spacerSmall,
-                  TextButton(
+                  TextButton.icon(
                     onPressed:
                         torStarted
                             ? () async {
@@ -298,67 +302,86 @@ class _MyAppState extends State<Home> {
                                 print("Invalid onion address (needs port)");
                                 return;
                               }
+                              try {
+                                String domain =
+                                    bitcoinOnionController.text
+                                        .split(":")
+                                        .first;
+                                int port = int.parse(
+                                  bitcoinOnionController.text.split(":").last,
+                                );
 
-                              String domain =
-                                  bitcoinOnionController.text.split(":").first;
-                              int port = int.parse(
-                                bitcoinOnionController.text.split(":").last,
-                              );
+                                // Instantiate a socks socket at localhost and on the port selected by the tor service.
+                                var socksSocket = await SOCKSSocket.create(
+                                  proxyHost:
+                                      InternetAddress.loopbackIPv4.address,
+                                  proxyPort: Tor.instance.port,
+                                  sslEnabled:
+                                      !domain.endsWith(
+                                        ".onion",
+                                      ), // For SSL connections.
+                                );
 
-                              // Instantiate a socks socket at localhost and on the port selected by the tor service.
-                              var socksSocket = await SOCKSSocket.create(
-                                proxyHost: InternetAddress.loopbackIPv4.address,
-                                proxyPort: Tor.instance.port,
-                                sslEnabled:
-                                    !domain.endsWith(
-                                      ".onion",
-                                    ), // For SSL connections.
-                              );
+                                // Connect to the socks instantiated above.
+                                await socksSocket.connect();
 
-                              // Connect to the socks instantiated above.
-                              await socksSocket.connect();
+                                // Connect to onion node via socks socket.
+                                //
+                                // Note that this is an SSL example.
+                                await socksSocket.connectTo(domain, port);
 
-                              // Connect to onion node via socks socket.
-                              //
-                              // Note that this is an SSL example.
-                              await socksSocket.connectTo(domain, port);
+                                // Send a server features command to the connected socket, see method for more specific usage example..
+                                await socksSocket.sendServerFeaturesCommand();
 
-                              // Send a server features command to the connected socket, see method for more specific usage example..
-                              await socksSocket.sendServerFeaturesCommand();
+                                // You should see a server response printed to the console.
+                                //
+                                // Example response:
+                                // `flutter: secure responseData: {
+                                // 	"id": "0",
+                                // 	"jsonrpc": "2.0",
+                                // 	"result": {
+                                // 		"cashtokens": true,
+                                // 		"dsproof": true,
+                                // 		"genesis_hash": "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
+                                // 		"hash_function": "sha256",
+                                // 		"hosts": {
+                                // 			"bitcoin.stackwallet.com": {
+                                // 				"ssl_port": 50002,
+                                // 				"tcp_port": 50001,
+                                // 				"ws_port": 50003,
+                                // 				"wss_port": 50004
+                                // 			}
+                                // 		},
+                                // 		"protocol_max": "1.5",
+                                // 		"protocol_min": "1.4",
+                                // 		"pruning": null,
+                                // 		"server_version": "Fulcrum 1.9.1"
+                                // 	}
+                                // }
 
-                              // You should see a server response printed to the console.
-                              //
-                              // Example response:
-                              // `flutter: secure responseData: {
-                              // 	"id": "0",
-                              // 	"jsonrpc": "2.0",
-                              // 	"result": {
-                              // 		"cashtokens": true,
-                              // 		"dsproof": true,
-                              // 		"genesis_hash": "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
-                              // 		"hash_function": "sha256",
-                              // 		"hosts": {
-                              // 			"bitcoin.stackwallet.com": {
-                              // 				"ssl_port": 50002,
-                              // 				"tcp_port": 50001,
-                              // 				"ws_port": 50003,
-                              // 				"wss_port": 50004
-                              // 			}
-                              // 		},
-                              // 		"protocol_max": "1.5",
-                              // 		"protocol_min": "1.4",
-                              // 		"pruning": null,
-                              // 		"server_version": "Fulcrum 1.9.1"
-                              // 	}
-                              // }
-
-                              // Close the socket.
-                              await socksSocket.close();
+                                // Close the socket.
+                                await socksSocket.close();
+                                setState(() {
+                                  isBitcoinWorking = true;
+                                });
+                              } catch (e) {
+                                print("Error: $e");
+                                setState(() {
+                                  isBitcoinWorking = false;
+                                });
+                              }
                             }
                             // A mutex should be added to this example to prevent
                             // multiple connections from being made at once.  TODO
                             : null,
-                    child: const Text("Test Bitcoin onion node connection"),
+                    label: const Text("Test Bitcoin onion node connection"),
+                    icon:
+                        isBitcoinWorking
+                            ? const Icon(
+                              Icons.check_circle,
+                              color: Colors.green,
+                            )
+                            : const Icon(Icons.cancel, color: Colors.red),
                   ),
                 ],
               ),
@@ -368,108 +391,45 @@ class _MyAppState extends State<Home> {
                   // Monero onion input field.
                   Expanded(
                     child: TextField(
-                      controller: moneroOnionController,
+                      readOnly: true,
+                      controller: recoverbullController,
                       decoration: const InputDecoration(
                         border: OutlineInputBorder(),
-                        hintText: 'Monero onion address to test',
+                        hintText: 'Recoverbull test',
                       ),
                     ),
                   ),
                   spacerSmall,
-                  TextButton(
+                  TextButton.icon(
                     onPressed:
                         torStarted
                             ? () async {
-                              // Validate the onion address.
-                              if (!moneroOnionController.text.contains(
-                                ".onion",
-                              )) {
-                                print("Invalid onion address");
-                                return;
-                              } else if (!moneroOnionController.text.contains(
-                                ":",
-                              )) {
-                                print("Invalid onion address (needs port)");
-                                return;
+                              try {
+                                await recoverbullFetchKey(
+                                  address: Uri.parse(
+                                    recoverbullController.text,
+                                  ),
+                                );
+
+                                setState(() {
+                                  isRecoverbullWorking = true;
+                                });
+                              } catch (e) {
+                                print("Error: $e");
+                                setState(() {
+                                  isRecoverbullWorking = false;
+                                });
                               }
-
-                              final String host =
-                                  moneroOnionController.text.split(":").first;
-                              final int port = int.parse(
-                                moneroOnionController.text
-                                    .split(":")
-                                    .last
-                                    .split("/")
-                                    .first,
-                              );
-                              final String path =
-                                  moneroOnionController.text
-                                      .split(":")
-                                      .last
-                                      .split("/")
-                                      .last; // Extract the path
-
-                              var socksSocket = await SOCKSSocket.create(
-                                proxyHost: InternetAddress.loopbackIPv4.address,
-                                proxyPort: Tor.instance.port,
-                                sslEnabled: false,
-                              );
-
-                              await socksSocket.connect();
-                              await socksSocket.connectTo(host, port);
-
-                              final body = jsonEncode({
-                                "jsonrpc": "2.0",
-                                "id": "0",
-                                "method": "get_info",
-                              });
-
-                              final request =
-                                  'POST /$path HTTP/1.1\r\n'
-                                  'Host: $host\r\n'
-                                  'Content-Type: application/json\r\n'
-                                  'Content-Length: ${body.length}\r\n'
-                                  '\r\n'
-                                  '$body';
-
-                              socksSocket.write(request);
-                              print("Request sent: $request");
-
-                              await for (var response
-                                  in socksSocket.inputStream) {
-                                final result = utf8.decode(response);
-                                print("Response received: $result");
-                                break;
-                              }
-
-                              // You should see a server response printed to the console.
-                              //
-                              // Example response:
-                              // Host: ucdouiihzwvb5edg3ezeufcs4yp26gq4x64n6b4kuffb7s7jxynnk7qd.onion
-                              // Content-Type: application/json
-                              // Content-Length: 46
-                              //
-                              // {"jsonrpc":"2.0","id":"0","method":"get_info"}
-                              // flutter: Response received: HTTP/1.1 200 Ok
-                              // Server: Epee-based
-                              // Content-Length: 1434
-                              // Content-Type: application/json
-                              // Last-Modified: Thu, 03 Oct 2024 23:08:19 GMT
-                              // Accept-Ranges: bytes
-                              //
-                              // {
-                              // "id": "0",
-                              // "jsonrpc": "2.0",
-                              // "result": {
-                              // "adjusted_time": 1727996959,
-                              // ...
-
-                              await socksSocket.close();
                             }
-                            // A mutex should be added to this example to prevent
-                            // multiple connections from being made at once.  TODO
                             : null,
-                    child: const Text("Test Monero onion node connection"),
+                    label: const Text("Test Recoverbull connection"),
+                    icon:
+                        isRecoverbullWorking
+                            ? const Icon(
+                              Icons.check_circle,
+                              color: Colors.green,
+                            )
+                            : const Icon(Icons.cancel, color: Colors.red),
                   ),
                 ],
               ),
